@@ -382,6 +382,8 @@ export default function BookingEngine() {
       const q = new URLSearchParams({
         code: promoInput.trim(), property_slug: property.slug, from: checkIn, to: checkOut,
         room_total: String(roomsTotal), lang,
+        // A free-night code takes one night of the dearest bed or room off.
+        one_night: String(Math.max(0, ...picked.map((p) => p.unit.pricePerNight))),
       });
       const j = await fetch(`${ADMIN_API}/api/public/promo?${q}`).then((r) => r.json()).catch(() => null);
       if (j?.ok) setPromo({ code: j.code, label: j.label, discount: j.discount });
@@ -427,7 +429,9 @@ export default function BookingEngine() {
       // money had not moved — so the payment step comes first, the way the
       // hostel's walk-in flow does it, and the confirmation waits until Beam
       // sends them back.
-      if (!gatewayOn) { setStep("done"); setTimeout(toTop, 30); return; }
+      // Nothing to pay (a free-night code): the booking is already confirmed.
+      const owed = Number(j.total_amount ?? payTotal);
+      if (!gatewayOn || owed <= 0) { setStep("done"); setTimeout(toTop, 30); return; }
 
       setStep("pay");
       setTimeout(toTop, 30);
