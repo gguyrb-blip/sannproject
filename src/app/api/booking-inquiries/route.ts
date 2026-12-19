@@ -21,6 +21,7 @@ type Payload = {
   slip_path?: string;
   transfer_amount?: number;
   transfer_time?: string;
+  promo_code?: string;
 };
 
 export async function POST(request: Request) {
@@ -77,6 +78,7 @@ export async function POST(request: Request) {
           slip_path: body.slip_path || undefined,
           transfer_amount: body.transfer_amount ?? undefined,
           transfer_time: body.transfer_time || undefined,
+          promo_code: body.promo_code || undefined,
         }),
       });
       const j = (await res.json().catch(() => ({}))) as {
@@ -84,6 +86,8 @@ export async function POST(request: Request) {
         booking_refs?: string[];
         unit_summary?: string | null;
         total_amount?: number;
+        error?: string;
+        code?: string;
       };
       if (res.ok && j?.booking_ref) {
         adminBookingRef = j.booking_ref;
@@ -92,6 +96,11 @@ export async function POST(request: Request) {
         adminBookingRefs = j.booking_refs ?? [j.booking_ref];
         adminUnitSummary = j.unit_summary ?? null;
         adminTotal = j.total_amount ?? null;
+      } else if (j?.code === "PROMO_INVALID") {
+        // The discount code was refused. No booking was made, and recording
+        // this as an inquiry would tell the guest they were done: send the
+        // reason back so they can fix the code or remove it.
+        return NextResponse.json({ error: j.error || "Invalid discount code" }, { status: 400 });
       } else if (res.status === 409) adminUnavailable = true;
       else adminErrored = true;
     } catch (e) {

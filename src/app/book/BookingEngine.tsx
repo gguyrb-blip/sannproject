@@ -119,7 +119,8 @@ const T: Record<Lang, Record<string, string>> = {
     payNotYet: "ยังไม่พบการชำระเงิน — หากท่านชำระแล้ว กรุณารอสักครู่แล้วรีเฟรชหน้านี้",
     noRooms: "ไม่มีห้องว่างในช่วงวันที่เลือก กรุณาเลือกวันอื่น",
     closedRange: "ช่วงวันนี้ปิดรับเข้าพัก", selectAtLeastOne: "กรุณาเลือกห้องหรือเตียงอย่างน้อย 1 รายการ",
-    cleaning: "ค่าทำความสะอาด", total: "รวมทั้งหมด", continue: "ดำเนินการต่อ →", back: "← ย้อนกลับ",
+    cleaning: "ค่าทำความสะอาด", total: "รวมทั้งหมด",
+    promoTitle: "โค้ดส่วนลด", promoPh: "เช่น NY27-ABC123", promoApply: "ใช้โค้ด", promoRemove: "ลบโค้ด", promoChecking: "กำลังตรวจ…", continue: "ดำเนินการต่อ →", back: "← ย้อนกลับ",
     guestName: "ชื่อผู้จอง *", phone: "เบอร์โทร / LINE", email: "อีเมล", message: "ข้อความถึงเรา",
     msgPh: "เวลาถึงโดยประมาณ คำขอพิเศษ ฯลฯ",
     errName: "กรุณากรอกชื่อผู้จอง", errContact: "กรุณากรอกอีเมลหรือเบอร์โทรอย่างน้อย 1 อย่าง",
@@ -165,7 +166,8 @@ const T: Record<Lang, Record<string, string>> = {
     payNotYet: "We haven't seen the payment yet — if you have just paid, wait a moment and refresh this page.",
     noRooms: "No rooms available for those dates — please try different dates.",
     closedRange: "These dates are closed", selectAtLeastOne: "Please select at least one room or bed",
-    cleaning: "Cleaning fee", total: "Total", continue: "Continue →", back: "← Back",
+    cleaning: "Cleaning fee", total: "Total",
+    promoTitle: "Discount code", promoPh: "e.g. NY27-ABC123", promoApply: "Apply", promoRemove: "Remove", promoChecking: "Checking…", continue: "Continue →", back: "← Back",
     guestName: "Full name *", phone: "Phone / LINE", email: "Email", message: "Message",
     msgPh: "Estimated arrival time, special requests, etc.",
     errName: "Please enter your name", errContact: "Please provide an email or phone number",
@@ -237,6 +239,18 @@ export default function BookingEngine() {
 
   // guest details
   const [form, setForm] = useState({ guest_name: "", phone_line: "", email: "", message: "" });
+
+  // Discount code (the PMS's lib/promo). What the PMS says is only shown here:
+  // it checks the code again and prices the booking itself.
+  const [promoInput, setPromoInput] = useState("");
+  const [promo, setPromo] = useState<{ code: string; label: string; discount: number } | null>(null);
+  const [promoErr, setPromoErr] = useState<string | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
+  // A gift email links here with ?promo=CODE, so the guest never retypes it.
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get("promo");
+    if (c) setPromoInput(c.toUpperCase());
+  }, []);
 
   // payment
   const [submitting, setSubmitting] = useState(false);
@@ -357,6 +371,23 @@ export default function BookingEngine() {
   // only — the hostel returns 0), so add it whenever something is selected.
   const cleaningFee = picked.length > 0 ? options?.cleaning_fee ?? 0 : 0;
   const grandTotal = roomsTotal + cleaningFee;
+  // A different stay or room is a different discount: ask again.
+  useEffect(() => { setPromo(null); setPromoErr(null); }, [roomsTotal, checkIn, checkOut]);
+  const payTotal = Math.max(0, grandTotal - (promo?.discount ?? 0));
+
+  async function applyPromo() {
+    if (!property || !checkIn || !checkOut || !promoInput.trim()) return;
+    setPromoBusy(true); setPromoErr(null);
+    try {
+      const q = new URLSearchParams({
+        code: promoInput.trim(), property_slug: property.slug, from: checkIn, to: checkOut,
+        room_total: String(roomsTotal), lang,
+      });
+      const j = await fetch(`${ADMIN_API}/api/public/promo?${q}`).then((r) => r.json()).catch(() => null);
+      if (j?.ok) setPromo({ code: j.code, label: j.label, discount: j.discount });
+      else { setPromo(null); setPromoErr(j?.error || "—"); }
+    } finally { setPromoBusy(false); }
+  }
 
   async function submit() {
     if (!property || !checkIn || !checkOut) return;
@@ -377,6 +408,7 @@ export default function BookingEngine() {
           email: form.email, message: form.message,
           // Payment is collected on the gateway, not declared by the guest.
           slip_path: null,
+          promo_code: promo?.code || undefined,
         }),
       });
       const j = await res.json().catch(() => ({}));
@@ -385,7 +417,7 @@ export default function BookingEngine() {
       const refs = j.booking_refs?.length ? j.booking_refs : j.booking_ref ? [j.booking_ref] : [];
       setDone({
         refs,
-        total: j.total_amount ?? grandTotal,
+        total: j.total_amount ?? payTotal,
         nights: options?.nights ?? 0,
         summary: j.unit_summary ?? null,
       });
@@ -739,10 +771,36 @@ export default function BookingEngine() {
                 </div>
               )}
             </div>
+            {promo && (
+              <div className="mt-1 flex justify-between gap-3 text-sann-success">
+                <span>{promo.label} · {promo.code}</span>
+                <span className="font-mono">−{fmt(promo.discount)}</span>
+              </div>
+            )}
             <div className="mt-3 pt-3 border-t border-sann-red/10 flex justify-between items-baseline">
               <span className="font-semibold text-sann-text">{tr.total}</span>
-              <span className="font-display text-2xl text-sann-red">{fmt(grandTotal)}</span>
+              <span className="font-display text-2xl text-sann-red">{fmt(payTotal)}</span>
             </div>
+          </div>
+
+          <div className="mt-4">
+            <label htmlFor="promo-code" className={label}>{tr.promoTitle}</label>
+            {promo ? (
+              <div className="flex items-center justify-between gap-3 rounded-sann-md border border-sann-red/15 px-3.5 py-2.5 text-sm">
+                <span className="font-mono font-semibold text-sann-text">{promo.code}</span>
+                <button type="button" className="text-sann-red text-sm underline" onClick={() => { setPromo(null); setPromoInput(""); }}>{tr.promoRemove}</button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <input id="promo-code" className={input} placeholder={tr.promoPh} value={promoInput} autoCapitalize="characters"
+                  onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); setPromoErr(null); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyPromo(); } }} />
+                <button type="button" className={btnGhost + " whitespace-nowrap"} disabled={promoBusy || !promoInput.trim()} onClick={applyPromo}>
+                  {promoBusy ? tr.promoChecking : tr.promoApply}
+                </button>
+              </div>
+            )}
+            {promoErr && <p className="mt-1.5 text-[0.78rem] text-sann-red" role="alert">{promoErr}</p>}
           </div>
 
           {/* No payment notice here: pressing Confirm goes straight to Beam,
@@ -764,7 +822,7 @@ export default function BookingEngine() {
           <div className="flex items-center justify-between mt-6">
             <button type="button" className={btnGhost} disabled={submitting} onClick={() => setStep("details")}>{tr.back}</button>
             <button type="button" className={btnPrimary} disabled={submitting} onClick={submit}>
-              {submitting ? tr.booking : `${tr.confirm} ${fmt(grandTotal)} →`}
+              {submitting ? tr.booking : `${tr.confirm} ${fmt(payTotal)} →`}
             </button>
           </div>
         </div>
