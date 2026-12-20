@@ -86,15 +86,22 @@ export default function CampaignPopup() {
   useEffect(() => {
     if (onCampaignPage) return;
     let gone = false;
+    // The photo is only worth fetching when there is a popup to put it in.
+    // Fetching both on every page view of every visitor, bots included, after
+    // the sale had closed, was a share of the PMS's CPU quota for nothing.
     fetch(`${ADMIN_API}/api/public/voucher`)
       .then(r => r.json())
-      .then((d: Campaign) => { if (!gone) setCamp(d ?? null); })
-      .catch(() => {});
-    fetch(`${ADMIN_API}/api/public/rooms?property_slug=thungsao`)
-      .then(r => r.json())
-      .then((d: { units?: { kind?: string; photos?: string[] }[] }) => {
-        const dorm = (d.units ?? []).find(u => u.kind === "dorm");
-        if (!gone) setPhoto(dorm?.photos?.[0] ?? null);
+      .then((d: Campaign) => {
+        if (gone) return;
+        setCamp(d ?? null);
+        const p = phaseOf(d ?? null);
+        if (p !== "open" && p !== "soon") return;
+        return fetch(`${ADMIN_API}/api/public/rooms?property_slug=thungsao`)
+          .then(r => r.json())
+          .then((x: { units?: { kind?: string; photos?: string[] }[] }) => {
+            const dorm = (x.units ?? []).find(u => u.kind === "dorm");
+            if (!gone) setPhoto(dorm?.photos?.[0] ?? null);
+          });
       })
       .catch(() => {});
     return () => { gone = true; };

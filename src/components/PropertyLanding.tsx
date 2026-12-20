@@ -22,7 +22,10 @@ type RoomsResponse = {
 async function loadRooms(slug: string): Promise<RoomsResponse | null> {
   try {
     const r = await fetch(`${ADMIN_API}/api/public/rooms?property_slug=${slug}`, {
-      next: { revalidate: 300 },
+      // Hourly: room photos and base prices change a few times a month, and
+      // every revalidation re-renders the page on BOTH deployments' CPU quota.
+      // Live availability and quotes come from /book, never from this.
+      next: { revalidate: 3600 },
     });
     if (!r.ok) return null;
     return (await r.json()) as RoomsResponse;
