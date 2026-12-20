@@ -12,6 +12,7 @@ const NAV: { th: string; en: string; href: string }[] = [
   { en: "Check-in", th: "เช็คอิน", href: "/checkin" },
   { en: "Location", th: "ที่ตั้ง", href: "/location" },
   { en: "FAQ", th: "คำถาม", href: "/#faq" },
+  { en: "Redeem Voucher", th: "ใช้ Voucher", href: "/redeem" },
 ];
 const BOOK = { th: "จองเลย", en: "Book Now" };
 
